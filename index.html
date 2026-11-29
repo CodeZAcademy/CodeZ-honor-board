@@ -2348,12 +2348,13 @@
         const PASS_HASH_STORAGE_KEY = 'codez_academy_admin_hash_v5';
         const PASS_VER_STORAGE_KEY = 'codez_academy_admin_ver_v5';
         const DATA_VER_STORAGE_KEY = 'codez_academy_data_ver_v5';
-
+        const ADMIN_DEVICE_KEY = 'codez_academy_admin_device_v1';
         let students = [];
         let isAdmin = false;
         let activePasswordHash = '';
         let activePasswordVersion = EMBEDDED_PASSWORD_VERSION;
-        let activeDataVersion = 1;
+        const EMBEDDED_DATA_VERSION = 1;
+        let activeDataVersion = EMBEDDED_DATA_VERSION;
         let studentIdToDelete = null;
 
         // ==========================================
@@ -2552,20 +2553,53 @@
             activePasswordHash = chosenPassHash;
 
             // تحديد أحدث بيانات للطلاب
-            let chosenStudents = INITIAL_STUDENTS.map(s => ({ ...s }));
-            let chosenDataVer = 1;
+           // تحديد مصدر بيانات الطلاب حسب الجهاز
+const isAdminDevice =
+    localStorage.getItem(ADMIN_DEVICE_KEY) === '1';
 
-            if (savedStudentsRaw) {
-                try {
-                    const parsedSaved = JSON.parse(savedStudentsRaw);
-                    if (Array.isArray(parsedSaved) && parsedSaved.length > 0) {
-                        chosenStudents = normalizeStudentsArray(parsedSaved);
-                        chosenDataVer = Math.max(1, savedDataVer);
-                    }
-                } catch (e) {
-                    // تجاهل الخطأ والاعتماد على البيانات المبدئية
-                }
-            }
+let chosenStudents = INITIAL_STUDENTS.map(s => ({ ...s }));
+let chosenDataVer = EMBEDDED_DATA_VERSION;
+
+// جهاز الإدارة فقط يستعيد بياناته المحلية
+if (isAdminDevice && savedStudentsRaw) {
+    try {
+        const parsedSaved = JSON.parse(savedStudentsRaw);
+
+        if (Array.isArray(parsedSaved) && parsedSaved.length > 0) {
+            chosenStudents = normalizeStudentsArray(parsedSaved);
+            chosenDataVer = savedDataVer;
+        }
+    } catch (e) {
+        // تجاهل البيانات المحلية غير الصالحة
+    }
+}
+
+// حالة الرابط تُستخدم على جهاز الإدارة فقط
+if (
+    isAdminDevice &&
+    urlState &&
+    Array.isArray(urlState.st) &&
+    urlState.st.length > 0
+) {
+    const urlDataVer = Number(urlState.dv) || 0;
+
+    if (urlDataVer >= chosenDataVer) {
+        chosenStudents = normalizeStudentsArray(urlState.st);
+        chosenDataVer = urlDataVer;
+    }
+}
+    
+            if (savedStudentsRaw && savedDataVer > EMBEDDED_DATA_VERSION) {
+    try {
+        const parsedSaved = JSON.parse(savedStudentsRaw);
+        if (Array.isArray(parsedSaved) && parsedSaved.length > 0) {
+            chosenStudents = normalizeStudentsArray(parsedSaved);
+            chosenDataVer = savedDataVer;
+        }
+    } catch (e) {
+        // تجاهل البيانات المحلية غير الصالحة
+    }
+}
 
             if (urlState && Array.isArray(urlState.st) && urlState.st.length > 0) {
                 const urlDataVer = Number(urlState.dv) || (chosenDataVer + 1);
@@ -2856,7 +2890,11 @@
             }
 
             if (activePasswordHash && enteredHash === activePasswordHash) {
-                isAdmin = true;
+    isAdmin = true;
+
+    localStorage.setItem(ADMIN_DEVICE_KEY, '1');
+
+    await loadAndSyncState();
                 closeModal('loginModal');
                 renderAll();
                 showToast('تم فتح لوحة تحكم إدارة CodeZ بنجاح.', 'success');
@@ -2964,6 +3002,16 @@
                     /const INITIAL_STUDENTS = \[[\s\S]*?\];/,
                     `const INITIAL_STUDENTS = ${serializedStudents};`
                 );
+                const exportDataVersion =
+    Math.max(
+        Number(activeDataVersion) || 1,
+        Number(EMBEDDED_DATA_VERSION) || 1
+    ) + 1;
+
+htmlSource = htmlSource.replace(
+    /const EMBEDDED_DATA_VERSION = \d+;/,
+    `const EMBEDDED_DATA_VERSION = ${exportDataVersion};`
+);
 
                 htmlSource = htmlSource.replace(
                     /const EMBEDDED_ADMIN_PASSWORD = ".*?";/,
